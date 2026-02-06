@@ -1,6 +1,6 @@
 //alert('content_scripts.js');
 
-chrome.extension.sendRequest({cmd:'getIni'}, (function () {
+chrome.runtime.sendMessage({cmd:'getIni'}, (function () {
 	var _pub_static = function () {var _pri = {}, _pub = {};
 		var _init = function (oIni) {
 
@@ -72,10 +72,12 @@ chrome.extension.sendRequest({cmd:'getIni'}, (function () {
 			var isJson = false, sData = '';
 			
 			try{
-				if(window.beHtml) {
-					if(window.bHasTitle && window.bHasScript && window.bHasCss) {
-						return false;
-					}
+				// 在 document_end 阶段直接用 DOM 判断是否为常规 HTML 页面，避免 MV3 背景页注入脚本
+				var bHasTitle = !!document.getElementsByTagName('title').length;
+				var bHasScript = document.querySelectorAll('script').length > 0;
+				var bHasCss = document.querySelectorAll('link[rel="stylesheet"]').length > 0;
+				if(bHasTitle && bHasScript && bHasCss) {
+					return false;
 				}
 				sData = _pri.getTheJSON();
 
@@ -92,7 +94,7 @@ chrome.extension.sendRequest({cmd:'getIni'}, (function () {
 
 		_pri["createView"] = function () {
 
-			chrome.extension.sendRequest({
+			chrome.runtime.sendMessage({
 				cmd : 'setJson'
 				, sJson : _pri.sData
 			}, function() {
@@ -113,7 +115,7 @@ chrome.extension.sendRequest({cmd:'getIni'}, (function () {
 				oView.style.height = '100%';
 				oView.style.border = 'none';
 				//oView.src = 'http://toy.ggg/chromeEx/test/content_iframe.html';
-				oView.src = chrome.extension.getURL("JSON-handle/JSON-handle.html");
+				oView.src = chrome.runtime.getURL("JSON-handle/JSON-handle.html");
 				document.body.appendChild(oView);
 				window.addEventListener( "message", function (evt) {
 					var $tipsLoading = document.querySelector('._tipsLoading');
@@ -134,5 +136,4 @@ chrome.extension.sendRequest({cmd:'getIni'}, (function () {
 
 	return _pub_static;
 }()));
-
 

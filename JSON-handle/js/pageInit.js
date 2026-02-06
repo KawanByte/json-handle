@@ -1,9 +1,28 @@
-chrome.extension = chrome.extension || {
-	sendRequest : function (o, f) {
+// MV3 兼容：sendRequest 在新版本已移除，这里做一层兜底
+if (typeof chrome === 'undefined') {
+	// 允许直接打开页面调试（非扩展环境）
+	var chrome = {};
+}
+chrome.runtime = chrome.runtime || {};
+chrome.extension = chrome.extension || {};
+chrome.extension.sendRequest = chrome.extension.sendRequest || function (o, f) {
+	try{
+		if(chrome.runtime && chrome.runtime.sendMessage) {
+			chrome.runtime.sendMessage(o, function (resp) {
+				config.mode = 'request';
+				f(resp || {});
+			});
+		}else{
+			config.mode = '';
+			f({});
+		}
+	}catch(e) {
 		config.mode = '';
 		f({});
 	}
 };
+// 兼容旧代码：extension.getURL → runtime.getURL
+chrome.extension.getURL = chrome.extension.getURL || (chrome.runtime.getURL ? chrome.runtime.getURL.bind(chrome.runtime) : function (p) { return p; });
 
 
 
@@ -102,7 +121,6 @@ JH.request({}).create(null, 'getIni', {succeed : function (oResp) {
 
 
 //}()));
-
 
 
 

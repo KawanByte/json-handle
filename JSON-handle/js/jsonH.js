@@ -188,6 +188,9 @@ JH.mod.add(['jsonH.nav', 'listenResizeWin', 'ad', 'lang'], 'jsonH', function (mo
 			_pri.node = {
 				showValue : JH.e('#showValue'),
 				enterValue : JH.e('#enterValue'),
+				delTransfer : JH.e('#delTransfer'),
+				addTransfer : JH.e('#addTransfer'),
+				enterCompress : JH.e('#enterCompress'),
 				undoBtn : JH.e('#undoBtn'),
 				enterForm : JH.e('#enterForm'),
 				minBtn : JH.e('#minBtn'),
@@ -229,6 +232,9 @@ JH.mod.add(['jsonH.nav', 'listenResizeWin', 'ad', 'lang'], 'jsonH', function (mo
 			$(_pri.node['rcmd']).on('click', _pri.uiEvtCallback.clickRcmd);
 			$(_pri.node['closeAd']).on('click', _pri.uiEvtCallback.clickCloseAd);
 			$(_pri.node['optBtn']).on('click', _pri.uiEvtCallback.clickOptBtn);
+			$(_pri.node['delTransfer']).on('click', _pri.uiEvtCallback.delTransferClick);
+			$(_pri.node['addTransfer']).on('click', _pri.uiEvtCallback.addTransferClick);
+			$(_pri.node['enterCompress']).on('click', _pri.uiEvtCallback.enterCompressClick);
 			$(document).on('click', '.rcmdContent', _pri.uiEvtCallback.clickRcmdContent);
 
 			$(_pri.node['enterForm']).on('submit', _pri.uiEvtCallback.submitEnterForm);
@@ -287,6 +293,58 @@ JH.mod.add(['jsonH.nav', 'listenResizeWin', 'ad', 'lang'], 'jsonH', function (mo
 		};
 
 		JH.mergePropertyFrom(_pri, {
+			"escapeJsonString" : function (s) {
+				// 返回 JSON string 的内容部分（不包含外层双引号）
+				return JSON.stringify(String(s)).slice(1, -1);
+			},
+			"_escapeUnescapedQuotesForWrapper" : function (s) {
+				// 把未转义的双引号转义掉，保证可被 JSON.parse("..." ) 包裹解析
+				var out = '';
+				var bsCount = 0;
+				var i, c;
+				for(i = 0; i < s.length; i++) {
+					c = s[i];
+					if(c === '\\') {
+						bsCount++;
+						out += c;
+						continue;
+					}
+					if(c === '"') {
+						// 前面反斜杠数量为偶数 => 该引号未被转义
+						if(bsCount % 2 === 0) {
+							out += '\\"';
+						}else{
+							out += c;
+						}
+						bsCount = 0;
+						continue;
+					}
+					bsCount = 0;
+					out += c;
+				}
+				return out;
+			},
+			"unescapeJsonString" : function (s) {
+				// 支持：\" \n \t \r \\ \/ \b \f \uXXXX 等
+				if(s === null || s === undefined) {
+					return '';
+				}
+				var t = String(s).trim();
+				if(!t) {
+					return '';
+				}
+				// 1) 已经是合法 JSON 字符串字面量："..."
+				if(t.length >= 2 && t[0] === '"' && t[t.length - 1] === '"') {
+					return JSON.parse(t);
+				}
+				// 2) 把输入当作“JSON string 内容”包一层引号解析
+				var safe = t
+					.replace(/\r/g, '\\r')
+					.replace(/\n/g, '\\n')
+					.replace(/\t/g, '\\t');
+				safe = _pri._escapeUnescapedQuotesForWrapper(safe);
+				return JSON.parse('"' + safe + '"');
+			},
 			"setIniRequest" : _pri.request.create(JH.request.NS.jsonH, 'setIni'),
 			"getAdData" : function (iTimes, cb) {
 				//_pri.request.create(JH.request.NS.jsonH, 'getAdData', {
@@ -527,7 +585,49 @@ JH.mod.add(['jsonH.nav', 'listenResizeWin', 'ad', 'lang'], 'jsonH', function (mo
 				clickSigh : function () {
 					$('#errorTips').toggle();
 					_pri.holdErrorTips = true;
-				}
+				},
+				delTransferClick : function () {
+					var e = _pri.node['enterValue'];
+					var sData = e.value;
+					if (!sData) {
+						return;
+					}
+					try{
+						e.value = _pri.unescapeJsonString(sData);
+						e.style.color = '#000';
+					}catch(err) {
+						e.style.color = 'red';
+						alert('去转义失败：' + (err && err.message ? err.message : err));
+					}
+				},
+				addTransferClick : function () {
+					var e = _pri.node['enterValue'];
+					var sData = e.value;
+					if (!sData) {
+						return;
+					}
+					try{
+						var t = String(sData).trim();
+						// 如果用户输入的是合法 JSON 字符串字面量，先解析再转义，避免二次转义
+						if(t.length >= 2 && t[0] === '"' && t[t.length - 1] === '"') {
+							try{
+								sData = JSON.parse(t);
+							}catch(e2) {}
+						}
+						e.value = _pri.escapeJsonString(sData);
+						e.style.color = '#000';
+					}catch(err) {
+						e.style.color = 'red';
+						alert('新增转义失败：' + (err && err.message ? err.message : err));
+					}
+				},
+				enterCompressClick : function () {
+					var sData = _pri.node['enterValue'].value;
+					if (sData) {
+						var nData = sData.trim().replace(/\s/g, "").replace(/[\r\n]/g, "");
+						_pri.node['enterValue'].value = nData;
+					}
+				},
 			},
 			"shootAd" : function (id) {
 				_pub_static.oIni.adShoot[id] = true;

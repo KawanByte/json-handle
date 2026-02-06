@@ -1,15 +1,76 @@
 var oDefaultIni = {
 	"able": true,
-	"renderMode": 'rich',
+	"lang": 'en',
+	"holdPanel": false,
+	"showValue": true,
+	"showIco": false,
+	"showStyle": "",
+	"showImg": true,
+	"hideAdList": true,
+	"showImgMode": 'hover',
 	"openJhMode": 'win',
+	"showArrLeng": false,
 	"showLengthMode": 'array',
+	"renderMode": 'rich',
 	"saveKeyStatus": true,
-	"showLengthMode": 'array'
+	"adVer" : 0,
+	"adIndex" : 0,
+	"adShoot" : {},
+	"adList" : [],
+	"times" : 0
 };
 
+function mergeIni(oIni) {
+	oIni = oIni || {};
+	for (var k in oDefaultIni) {
+		if(oIni[k] === undefined) {
+			oIni[k] = oDefaultIni[k];
+		}
+	}
+	return oIni;
+}
 
-if(!localStorage['jhIni']) {
-	localStorage['jhIni'] = JSON.stringify(oDefaultIni);
+function getIni(cb) {
+	try{
+		chrome.storage.local.get(['jhIni'], function (res) {
+			var oIni = mergeIni((res && res.jhIni) || {});
+			chrome.storage.local.set({jhIni:oIni}, function () {
+				cb(oIni);
+			});
+		});
+	}catch(e){
+		// storage 权限缺失或异常时，兜底返回默认
+		cb(mergeIni({}));
+	}
+}
+
+function setIni(patch, cb) {
+	getIni(function (oIni) {
+		var k;
+		for (k in patch) {if(patch.hasOwnProperty(k)) {
+			oIni[k] = patch[k];
+		}}
+		chrome.storage.local.set({jhIni:oIni}, function () {
+			cb && cb(oIni);
+		});
+	});
+}
+
+function setSessionJson(sJson, cb) {
+	var api = (chrome.storage && chrome.storage.session) ? chrome.storage.session : chrome.storage.local;
+	api.set({sJson:sJson}, function () {
+		cb && cb();
+	});
+}
+
+function getAndClearSessionJson(cb) {
+	var api = (chrome.storage && chrome.storage.session) ? chrome.storage.session : chrome.storage.local;
+	api.get(['sJson'], function (res) {
+		var s = res && res.sJson;
+		api.remove(['sJson'], function () {
+			cb(s);
+		});
+	});
 }
 
 var Http = (function () {
@@ -126,26 +187,31 @@ var Http = (function () {
 
 
 
-chrome.browserAction.onClicked.addListener(function( tab ) {
-	var jsonH_url = chrome.extension.getURL("JSON-handle/JSON-handle.html");
-	var oIni = JSON.parse(localStorage['jhIni'] || {});
-	if(oIni.openJhMode === 'tab') {
-		chrome.tabs.create({"url":jsonH_url, "selected":true});
-	}else{
-		chrome.windows.create({url: jsonH_url, type: "popup", width: 1024, height: 768});
-	}
+var actionApi = chrome.action || chrome.browserAction;
+
+actionApi.onClicked.addListener(function( tab ) {
+	var jsonH_url = chrome.runtime.getURL("JSON-handle/JSON-handle.html");
+	getIni(function (oIni) {
+		if(oIni.openJhMode === 'tab') {
+			chrome.tabs.create({"url":jsonH_url, "active":true});
+		}else{
+			chrome.windows.create({url: jsonH_url, type: "popup", width: 1024, height: 768});
+		}
+	});
 });
 
-chrome.extension.onRequest.addListener(function (request, sender, sendResponse) {
+chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
 
 
 	switch(request.cmd) {
 		case 'setJson':
-			chrome.browserAction.sJson = request.sJson;
-			sendResponse({});
+			setSessionJson(request.sJson, function () {
+				sendResponse({});
+			});
+			return true;
 			break;
 		case 'openTab':
-			chrome.tabs.create({"url":request.data, "selected":true}, function (oTab) {
+			chrome.tabs.create({"url":request.data, "active":true}, function (oTab) {
 				chrome.windows.update(oTab.windowId, {
 					focused : true
 				});
@@ -162,33 +228,29 @@ chrome.extension.onRequest.addListener(function (request, sender, sendResponse) 
 				}
 			});
 			
+			return true;
 			break;
 		case 'getJson':
-			sendResponse(chrome.browserAction.sJson);
-			chrome.browserAction.sJson = null;
+			getAndClearSessionJson(function (s) {
+				sendResponse(s);
+			});
+			return true;
 			break;
 		case 'setIni':
-			var oIni = JSON.parse(localStorage['jhIni']);
-			var i;
-			for (i in request.oIni) {if(request.oIni.hasOwnProperty(i)) {
-				oIni[i] = request.oIni[i];
-			}}
-			localStorage['jhIni'] = JSON.stringify(oIni);
-			sendResponse({});
+			setIni(request.oIni || {}, function () {
+				sendResponse({});
+			});
+			return true;
 			break;
 		case 'getIni':
-			var sIni = localStorage['jhIni'] || '{}';
-			var oIni = JSON.parse(sIni);
-			for (var k in oDefaultIni) {
-				if(oIni[k] === undefined) {
-					oIni[k] = oDefaultIni[k];
-				}
-			}
-			sendResponse(oIni);
+			getIni(function (oIni) {
+				sendResponse(oIni);
+			});
+			return true;
 			break;
 		case 'getJhData':
 			sendResponse({
-				jhPath : chrome.extension.getURL('JSON-handle/')
+				jhPath : chrome.runtime.getURL('JSON-handle/')
 			});
 			break;
 		case 'env js ok':
@@ -198,49 +260,5 @@ chrome.extension.onRequest.addListener(function (request, sender, sendResponse) 
 			throw new Error('bg 收到的 cmd 不正确');
 		
 	}
-
+	return false;
 });
-
-
-chrome.tabs.onUpdated.addListener(function (tabId, changeInfo, tab) {
-	if(changeInfo.status == 'loading') {
-		chrome.tabs.executeScript(tabId, {
-			runAt : 'document_start',
-			code : [
-
-				'try{',
-					'var bHasScript = document.querySelectorAll("script").length > 0;',
-					'var bHasCss = document.querySelectorAll(\'link[rel="stylesheet"]\').length > 0;',
-					'var bHasTitle = !!document.getElementsByTagName("title").length;',
-					//'debugger;alert(document.documentElement.innerHTML);',
-				'}catch(e) {}'
-
-			].join('')
-		});
-	}
-});
-
-
-
-chrome.webRequest.onResponseStarted.addListener(function (oD) {
-	if(oD.responseHeaders && oD.type === 'main_frame') {
-		var sContetnType = '';
-		oD.responseHeaders.some(function (o) {
-			if(o.name.toLowerCase() === 'content-type') {
-				sContetnType = o.value;
-			}
-		});
-
-		if(sContetnType.split(';')[0] === 'text/html') {
-			chrome.tabs.executeScript(oD.tabId, {
-				runAt : 'document_start',
-				code : [
-
-					'var beHtml = true;'
-
-				].join('')
-			});
-		}
-	}
-	
-},{urls: ['<all_urls>']}, ['responseHeaders']);
